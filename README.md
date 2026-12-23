@@ -8,8 +8,8 @@
 
 Nothing to install on the Apple device. No account, no cloud.
 
-<img src="docs/window.png" width="640" alt="The DropLane window: a QR code to scan, an area to drop files on, and lists of sent and received files">
-<img src="docs/phone.png" width="262" alt="The DropLane page on a phone: a button to send photos or files, and a list of files ready to save">
+<img src="docs/window.png" width="560" alt="The DropLane window: a QR code to scan, an area to drop files on, and lists of sent and received files">
+<img src="docs/phone.png" width="242" alt="The DropLane page on a phone: a button to send photos or files, and a list of files ready to save">
 
 </div>
 
