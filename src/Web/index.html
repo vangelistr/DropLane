@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#12372A">
+<meta name="apple-mobile-web-app-title" content="DropLane">
+<title>DropLane</title>
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1 id="pc">Your PC</h1>
+    <p id="status" role="status">Connecting</p>
+    <label class="send"><input id="pick" type="file" multiple><span>Send photos or files</span></label>
+    <form id="textform">
+      <label class="hidden" for="text">Text or link to send</label>
+      <textarea id="text" rows="1" placeholder="Type or paste text or a link"></textarea>
+      <button>Send</button>
+    </form>
+    <ul id="uploads" aria-live="polite"></ul>
+  </div>
+  <div class="lane" aria-hidden="true"><i id="lane"></i></div>
+</header>
+<main class="wrap">
+  <div class="row"><h2>Ready to save</h2><a id="all" href="all.zip" hidden>Save all as a zip</a></div>
+  <ul id="items"></ul>
+  <p id="empty" hidden>Nothing here yet. Drop a file onto DropLane on your PC and it appears here.</p>
+
+  <details>
+    <summary>Send from the iPhone Share menu</summary>
+    <p>Set this up once in Apple's Shortcuts app. DropLane then appears whenever you tap Share.</p>
+    <ol>
+      <li>Copy this address. It is private, so don't share it.
+        <div class="copyrow"><input id="address" readonly aria-label="Address for the shortcut"><button id="copyaddress" type="button">Copy</button></div></li>
+      <li>In Shortcuts, tap + and name the shortcut DropLane.</li>
+      <li>Open its details (the i button) and turn on Show in Share Sheet.</li>
+      <li>Add the action Repeat with Each. Set its input to Shortcut Input.</li>
+      <li>Inside the repeat, add Get Contents of URL and paste the address.</li>
+      <li>Expand that action. Set Method to POST and Request Body to Form.</li>
+      <li>Add a new field of type File. Name it file and set its value to Repeat Item.</li>
+    </ol>
+    <p>The first time you use it, allow access to your local network.</p>
+  </details>
+</main>
+<dialog id="viewer" aria-label="Photo">
+  <p>Touch and hold the photo, then choose Save to Photos.</p>
+  <img id="photo" alt="">
+  <div><a id="photosave">Save to Files</a><button id="close" type="button">Close</button></div>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>

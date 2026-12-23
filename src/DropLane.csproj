@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>DropLane</AssemblyName>
+    <RootNamespace>DropLane</RootNamespace>
+    <Version>1.0.0</Version>
+    <ApplicationIcon>Assets\droplane.ico</ApplicationIcon>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="QRCoder" Version="1.6.0" />
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <Using Include="System.IO" />
+    <EmbeddedResource Include="Web\*" LogicalName="web/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Assets\icon-180.png" LogicalName="web/icon.png" />
+    <Resource Include="Assets\droplane.ico" />
+  </ItemGroup>
+</Project>

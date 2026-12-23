@@ -1,0 +1,171 @@
+<div align="center">
+
+<img src="src/Assets/icon-180.png" width="88" alt="">
+
+# DropLane
+
+**Send files, photos, text and links between a Windows PC and an iPhone, iPad or Mac, over your own network.**
+
+Nothing to install on the Apple device. No account, no cloud.
+
+<img src="docs/window.png" width="640" alt="The DropLane window: a QR code to scan, an area to drop files on, and lists of sent and received files">
+<img src="docs/phone.png" width="262" alt="The DropLane page on a phone: a button to send photos or files, and a list of files ready to save">
+
+</div>
+
+> [!NOTE]
+> DropLane is not Apple's AirDrop and does not appear in the AirDrop menu. It does the same job through a web page that your PC serves on your local network. [Why not AirDrop itself?](#why-not-airdrop-itself)
+
+> [!IMPORTANT]
+> Version 1.0 passes its automated tests, which imitate an iPhone. It has not been tried on a physical Apple device yet. If you try it, please [open an issue](../../issues) and say how it went.
+
+## Contents
+
+- [Features](#features)
+- [Install](#install)
+- [Connect a device](#connect-a-device)
+- [Send and receive](#send-and-receive)
+- [Add DropLane to the iPhone Share menu](#add-droplane-to-the-iphone-share-menu)
+- [How it works](#how-it-works)
+- [Security](#security)
+- [Troubleshooting](#troubleshooting)
+- [Development](#development)
+
+## Features
+
+- **Both directions.** Send from the PC to Apple devices, and from them to the PC.
+- **Files, folders, photos, text and links.** Folders are zipped for you.
+- **Scan to connect.** Point the iPhone camera at a QR code. On a Mac, type a six-digit code.
+- **Live list.** Files you drop on the PC appear on the phone without a refresh.
+- **Built for large files.** Uploads are written to disk as they arrive, not held in memory.
+- **Fits into Windows.** Drag and drop, Ctrl+V, the right-click *Send to* menu, a tray icon and optional start with Windows.
+- **Fits into iOS.** Can be added to the Share menu with Apple's Shortcuts app.
+
+## Install
+
+There is no ready-made download yet, so you build it once. You need Windows and the [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0).
+
+```powershell
+git clone https://github.com/vangelistr/DropLane.git
+cd DropLane
+dotnet publish src/DropLane.csproj -c Release -o app
+```
+
+Then open `app\DropLane.exe`. Put the folder where you want to keep it before you connect devices, because the firewall rule is tied to its location.
+
+To run it on another PC, copy the `app` folder there and install the .NET 9 **Desktop Runtime** and **ASP.NET Core Runtime**.
+
+## Connect a device
+
+1. In DropLane, press **Allow my devices** and approve the Windows prompt. You do this once.
+2. Connect the device:
+   - **iPhone or iPad:** point the camera at the QR code and tap the link.
+   - **Mac:** open the address shown in the window and enter the six digits.
+3. Bookmark the page so you can skip this step next time.
+
+Both devices must be on the same network. The PC can use a cable if it goes to the same router as the Wi-Fi.
+
+## Send and receive
+
+| From | To | What to do |
+|---|---|---|
+| PC | Apple device | Drop files on the window, press **Choose files**, or copy something and press Ctrl+V. Tap **Save** on the device. |
+| PC, File Explorer | Apple device | Tick **Add to right-click Send to**, then right-click a file and choose *Send to > DropLane*. On Windows 11, choose *Show more options* first. |
+| Apple device | PC | Tap **Send photos or files**, or type text and tap **Send**. |
+
+Received files go to `Downloads\DropLane`. To save a picture to the Photos app, touch and hold it and choose **Save to Photos**.
+
+Closing the window keeps DropLane running near the clock. To stop it, right-click its icon and choose **Quit**.
+
+## Add DropLane to the iPhone Share menu
+
+You set this up once in Apple's Shortcuts app.
+
+1. On the DropLane page, open **Send from the iPhone Share menu** and copy the address. It contains your private key, so don't share it.
+2. In Shortcuts, tap **+** and name the shortcut *DropLane*.
+3. Open its details (the *i* button) and turn on **Show in Share Sheet**.
+4. Add the action **Repeat with Each** and set its input to **Shortcut Input**.
+5. Inside the repeat, add **Get Contents of URL** and paste the address.
+6. Expand that action. Set **Method** to `POST` and **Request Body** to `Form`.
+7. Add a new field of type **File**. Name it `file` and set its value to **Repeat Item**.
+
+The first time you use it, allow access to your local network.
+
+## How it works
+
+DropLane is a small web server inside a Windows app. The Apple device only needs a browser.
+
+```mermaid
+sequenceDiagram
+    participant PC as DropLane on the PC
+    participant Phone as Safari on the iPhone
+    Phone->>PC: Scan the QR code, open /key/
+    PC-->>Phone: The DropLane page
+    Phone->>PC: GET /key/events (stays open)
+    Note over PC: You drop a file on the window
+    PC-->>Phone: "changed"
+    Phone->>PC: GET /key/items
+    Phone->>PC: GET /key/file/id
+    PC-->>Phone: The file, read from disk
+    Phone->>PC: PUT or POST /key/upload
+    Note over PC: Saved in Downloads\DropLane
+```
+
+- **Transport:** plain HTTP over TCP, port 53530.
+- **Live updates:** Server-Sent Events.
+- **PC to device:** files are read from where they are. Range requests are supported, which Safari needs to play video.
+- **Device to PC:** data goes to a hidden `.part` file that gets its real name only when the transfer is complete.
+
+### Why not AirDrop itself?
+
+AirDrop runs over AWDL, a private Apple radio protocol that ordinary Windows Wi-Fi drivers do not offer. DropLane uses the network both devices are already on, so it works with any network card. [PLAN.md](PLAN.md) has the details.
+
+## Security
+
+**What protects you**
+
+- DropLane answers only the PC itself until you press **Allow my devices**.
+- The firewall rule covers this program, one port and the local network only.
+- Every link contains a random 128-bit key, and requests without it are refused.
+- Five wrong guesses at the six-digit code lock it for five minutes.
+- Devices see only what you add, never the rest of the disk.
+- Received names are cleaned, never overwrite an existing file and cannot leave the DropLane folder. Received files are never opened automatically.
+
+**What does not**
+
+- **Traffic is not encrypted by DropLane.** Someone who can watch traffic on your network could read the files and the key. Use it on networks you trust, not on public Wi-Fi.
+- **Anyone who has the link can use it.** If you shared it by mistake, press **Disconnect all devices**. That replaces the key, so every device has to connect again.
+
+## Troubleshooting
+
+| Problem | What to check |
+|---|---|
+| The phone can't open the page | Both devices must be on the same network. Guest networks often block devices from each other, and a VPN on either device can too. |
+| It worked yesterday but not today | Your router probably gave the PC a new address. Scan the code again and update the address in your shortcut. Reserving the PC's address in the router prevents this. |
+| You moved the DropLane folder | Press **Allow my devices** again, and turn the two checkboxes off and on. |
+| "Another program is using port 53530" | Close that program and press **Try again**. |
+
+## Development
+
+You need the .NET 9 SDK, and Python 3 for the tests. The only NuGet package is [QRCoder](https://github.com/codebude/QRCoder).
+
+```powershell
+dotnet publish src/DropLane.csproj -c Release -o app
+python tests/test_droplane.py app/DropLane.exe
+```
+
+The tests start the real program on `127.0.0.1` with its own temporary data, so they don't touch your settings or need a phone. They cover transfers both ways, a 150 MB upload, interrupted uploads, hostile file names, key checks and the pairing lock.
+
+| Path | Contents |
+|---|---|
+| `src/Server.cs` | Web server, uploads, downloads, pairing |
+| `src/Store.cs` | Files on offer, saving what arrives, safe names |
+| `src/Net.cs` | Local address and firewall rule |
+| `src/Shell.cs` | Start with Windows, *Send to* menu, single instance |
+| `src/MainWindow.xaml` | The Windows window |
+| `src/Web/` | The page Apple devices see |
+| `tests/` | End-to-end tests |
+
+---
+
+AirDrop, iPhone, iPad, Mac and Safari are trademarks of Apple Inc. DropLane is an independent project, not affiliated with Apple.
