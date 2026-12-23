@@ -31,6 +31,7 @@ Nothing to install on the Apple device. No account, no cloud.
 - [Troubleshooting](#troubleshooting)
 - [Development](#development)
 - [Contributing](#contributing)
+- [License](#license)
 
 ## Features
 
@@ -186,6 +187,12 @@ Changes are welcome through pull requests. Only the owner can push to `main`.
 1. Fork the repository and create a branch in your fork.
 2. Make the change and run the tests.
 3. Open a pull request against `main` and say what it changes and why.
+
+## License
+
+DropLane is available under the [MIT License](LICENSE). You may use, change and share it, including commercially, as long as you keep the copyright and license notice. It comes without warranty. By sending a pull request you agree that your change is under the same license.
+
+DropLane uses [QRCoder](https://github.com/codebude/QRCoder) and [.NET](https://github.com/dotnet), which are also under the MIT License.
 
 ---
 
