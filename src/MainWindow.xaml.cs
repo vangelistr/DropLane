@@ -48,7 +48,7 @@ public partial class MainWindow : Window
 
     public async Task StartServer()
     {
-        var allowed = !_loopback && await Net.FirewallAllows(Environment.ProcessPath!, _settings.Port);
+        var allowed = !_loopback && Net.FirewallAllows(Environment.ProcessPath!, _settings.Port);
         try { await _server.Start(lan: allowed); }
         catch (IOException)
         {

@@ -43,17 +43,19 @@ Nothing to install on the Apple device. No account, no cloud.
 
 ## Install
 
-There is no ready-made download yet, so you build it once. You need Windows and the [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0).
+Everyone runs their own copy on their own PC. Each copy creates its own private key, connects only to your own devices and keeps your files with you. There is no shared server and nothing to sign up for.
 
-```powershell
-git clone https://github.com/vangelistr/DropLane.git
-cd DropLane
-dotnet publish src/DropLane.csproj -c Release -o app
-```
+1. Open the [latest release](https://github.com/vangelistr/DropLane/releases/latest) and download the file for your PC:
+   - **DropLane-win-x64.exe** for most PCs (Intel or AMD)
+   - **DropLane-win-arm64.exe** for PCs with an ARM processor, such as Snapdragon
+2. Move it to a folder where it can stay, because the firewall rule is tied to its location.
+3. Open it. There is no installer, and nothing else to install.
 
-Then open `app\DropLane.exe`. Put the folder where you want to keep it before you connect devices, because the firewall rule is tied to its location.
+Windows may say it protected your PC, because the program is not signed with a paid certificate. If you trust it, choose **More info**, then **Run anyway**. You can compare your download with `SHA256SUMS.txt` in the release, or [build it yourself](#development).
 
-To run it on another PC, copy the `app` folder there and install the .NET 9 **Desktop Runtime** and **ASP.NET Core Runtime**.
+DropLane is made for Windows 10 and 11. The ARM version is built automatically but not tested.
+
+**To remove it:** untick the two checkboxes, quit DropLane, then delete the program and the folder `%LOCALAPPDATA%\DropLane`. To remove the firewall rule, delete *DropLane* under Inbound Rules in Windows Defender Firewall. Your received files stay in `Downloads\DropLane`.
 
 ## Connect a device
 
@@ -142,19 +144,23 @@ AirDrop runs over AWDL, a private Apple radio protocol that ordinary Windows Wi-
 |---|---|
 | The phone can't open the page | Both devices must be on the same network. Guest networks often block devices from each other, and a VPN on either device can too. |
 | It worked yesterday but not today | Your router probably gave the PC a new address. Scan the code again and update the address in your shortcut. Reserving the PC's address in the router prevents this. |
-| You moved the DropLane folder | Press **Allow my devices** again, and turn the two checkboxes off and on. |
+| You moved or renamed the program | Press **Allow my devices** again, and turn the two checkboxes off and on. |
 | "Another program is using port 53530" | Close that program and press **Try again**. |
 
 ## Development
 
-You need the .NET 9 SDK, and Python 3 for the tests. The only NuGet package is [QRCoder](https://github.com/codebude/QRCoder).
+You need the [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0), and Python 3 for the tests. The only NuGet package is [QRCoder](https://github.com/codebude/QRCoder).
 
 ```powershell
+git clone https://github.com/vangelistr/DropLane.git
+cd DropLane
 dotnet publish src/DropLane.csproj -c Release -o app
 python tests/test_droplane.py app/DropLane.exe
 ```
 
-The tests start the real program on `127.0.0.1` with its own temporary data, so they don't touch your settings or need a phone. They cover transfers both ways, a 150 MB upload, interrupted uploads, hostile file names, key checks and the pairing lock.
+The tests start the real program on `127.0.0.1` with its own temporary data, so they don't touch your settings or need a phone. Every push is built and tested [on GitHub](https://github.com/vangelistr/DropLane/actions). Pushing a tag such as `v1.0.1` also publishes a release with the ready-made programs.
+
+The tests cover transfers both ways, a 150 MB upload, interrupted uploads, hostile file names, key checks and the pairing lock.
 
 | Path | Contents |
 |---|---|
