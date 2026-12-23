@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Net.Http.Headers;
+using MinDataRate = Microsoft.AspNetCore.Server.Kestrel.Core.MinDataRate;
 
 namespace DropLane;
 
@@ -48,6 +49,10 @@ public sealed class Server(Settings settings, Store store)
             {
                 k.AddServerHeader = false;
                 k.Limits.MaxRequestBodySize = null; // videos can be many gigabytes
+                k.Limits.MaxRequestBufferSize = 8 << 20; // keeps Wi-Fi busy while the disk catches up
+                // Phones pause for a while when the screen locks or a video is paused.
+                k.Limits.MinRequestBodyDataRate = new MinDataRate(240, TimeSpan.FromSeconds(30));
+                k.Limits.MinResponseDataRate = new MinDataRate(240, TimeSpan.FromSeconds(60));
                 k.Listen(lan ? IPAddress.Any : IPAddress.Loopback, settings.Port);
             });
             var app = b.Build();
@@ -142,10 +147,12 @@ public sealed class Server(Settings settings, Store store)
         });
         g.MapGet("/events", Events);
         g.MapGet("/file/{id}", SendFile);
-        g.MapGet("/thumb/{id}", (string id) => store.Find(id) is { FilePath: { } p } i && Kind(i) == "image" && Thumbnail(p) is { } jpg
+        g.MapGet("/thumb/{id}", (string id) => store.Find(id) is { FilePath: { } p } i
+            && (Kind(i) == "image" ? Thumbnail(p) ?? ShellThumbnail.Get(p) : Kind(i) == "video" ? ShellThumbnail.Get(p) : null) is { } jpg
             ? Results.Bytes(jpg, "image/jpeg") : Results.NotFound());
         g.MapGet("/all.zip", SendAll);
         g.MapMethods("/upload", ["POST", "PUT"], (Delegate)Upload);
+        g.MapGet("/upload/{id}", async (string id, HttpContext ctx) => Results.Json(await store.UploadProgress(id, ctx.RequestAborted)));
         g.MapPost("/text", async (HttpContext ctx) =>
         {
             ctx.Features.Get<IHttpMaxRequestBodySizeFeature>()!.MaxRequestBodySize = MaxText;
@@ -187,6 +194,7 @@ public sealed class Server(Settings settings, Store store)
     {
         if (store.Find(id) is not { FilePath: { } path } item) return Results.NotFound();
         if (!File.Exists(path)) return Results.Text("This file was moved or deleted on your PC.", statusCode: 410);
+        ctx.Response.Headers.CacheControl = "private, no-cache"; // no-store would stop Safari from resuming a download
         var download = ctx.Request.Query.ContainsKey("save") || Kind(item) == "file";
         // Range support is what lets Safari play video.
         return Results.File(path, TypeOf(item.Name), download ? item.Name : null, enableRangeProcessing: true);
@@ -222,6 +230,14 @@ public sealed class Server(Settings settings, Store store)
         {
             var name = req.Query["name"].ToString();
             if (name == "") name = DefaultName(type?.MediaType.Value);
+            if (req.Query["id"].ToString() is { Length: > 0 } id)
+            {
+                if (id.Length is < 16 or > 64 || !id.All(char.IsAsciiLetterOrDigit) ||
+                    !long.TryParse(req.Query["size"], out var size) || !long.TryParse(req.Query["offset"], out var offset) || offset < 0 || size < offset)
+                    return Results.Text("The request was not understood.", statusCode: 400);
+                return await store.ReceivePart(req.Body, id, name, offset, size, from, ct) is { } state
+                    ? Results.Json(state) : Results.Text("Continue from another place.", statusCode: 409);
+            }
             return Results.Text(await store.ReceiveFile(req.Body, name, req.ContentLength, from, ct));
         }
 

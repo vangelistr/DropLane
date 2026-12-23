@@ -126,6 +126,59 @@ class DropLane(unittest.TestCase):
         time.sleep(1)
         self.assertEqual([p.name for p in self.inbox.iterdir() if "broken" in p.name or p.suffix == ".part"], [])
 
+    def part(self, uid, data, offset, size, name="Big video.mov"):
+        r, body = self.req("PUT", f"upload?name={quote(name)}&id={uid}&size={size}&offset={offset}", data)
+        return r.status, body
+
+    def break_off(self, uid, data, size, close=True):
+        """Starts an upload and stops part way, like a phone that loses Wi-Fi."""
+        s = socket.create_connection(("127.0.0.1", PORT), 5)
+        s.sendall(f"PUT /{self.key}/upload?name=Big%20video.mov&id={uid}&size={size}&offset=0 HTTP/1.1\r\nHost: x\r\nContent-Length: {size}\r\n\r\n".encode() + data)
+        time.sleep(0.5)
+        if close:
+            s.close()
+        return s
+
+    def progress(self, uid):
+        return json.loads(self.req("GET", f"upload/{uid}")[1])
+
+    def test_broken_upload_continues(self):
+        data = os.urandom(20_000_000)
+        for n, close in enumerate((True, False)):  # a clean break, then a connection that hangs
+            uid = f"resume{n}".ljust(32, "a")
+            s = self.break_off(uid, data[:7_000_000], len(data), close)
+            at = self.progress(uid)
+            self.assertEqual(at, {"received": 7_000_000, "done": False})
+            self.assertEqual(self.part(uid, b"x", 5, len(data))[0], 409)
+            status, body = self.part(uid, data[at["received"]:], at["received"], len(data))
+            self.assertEqual((status, json.loads(body)["done"]), (200, True))
+            s.close()
+            name = "Big video.mov" if n == 0 else "Big video (2).mov"
+            self.assertEqual((self.inbox / name).read_bytes(), data)
+            self.assertTrue(self.progress(uid)["done"])
+            self.assertEqual(self.part(uid, b"", len(data), len(data))[0], 200)  # a repeated last request adds nothing
+        self.assertFalse((self.inbox / "Big video (3).mov").exists())
+
+    def test_upload_parts_are_checked(self):
+        self.assertEqual(self.part("short", b"x", 0, 1)[0], 400)
+        self.assertEqual(self.part("../" + "a" * 20, b"x", 0, 1)[0], 400)
+        self.assertEqual(self.part("b" * 32, b"x", -1, 1)[0], 400)
+        self.assertEqual(self.part("c" * 32, b"xyz", 0, 1)[0], 400)  # more than announced
+        self.assertEqual(self.part("d" * 32, b"", 0, 0, "empty.txt")[0], 200)
+        self.assertEqual((self.inbox / "empty.txt").read_bytes(), b"")
+
+    @unittest.skipIf(not shutil.which("ffmpeg") or os.environ.get("CI"), "needs ffmpeg and a desktop edition of Windows")
+    def test_video_preview(self):
+        f = self.dir / "clip.mp4"
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=s=640x360:d=2", "-pix_fmt", "yuv420p", str(f)], check=True)
+        self.share(f)
+        i = self.item("clip.mp4")
+        self.assertEqual(i["kind"], "video")
+        r, jpg = self.req("GET", f"thumb/{i['id']}")
+        self.assertEqual((r.status, jpg[:2]), (200, b"\xff\xd8"))
+        r, _ = self.req("GET", f"file/{i['id']}", headers={"Range": "bytes=0-1"})
+        self.assertEqual((r.status, r.getheader("Content-Type")), (206, "video/mp4"))
+
     def test_text(self):
         self.assertEqual(self.req("POST", "text", "Hëllo".encode())[0].status, 200)
         self.assertEqual(self.req("POST", "text", b"  ")[0].status, 400)

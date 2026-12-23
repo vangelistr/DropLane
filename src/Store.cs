@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO.Compression;
 using System.Text;
 
@@ -8,6 +9,9 @@ public sealed record OutItem(string Id, string Name, string? FilePath, string? T
 
 /// <summary>Something that arrived from a device.</summary>
 public sealed record InItem(string Name, string? FilePath, string? Text, long Size, string From);
+
+/// <summary>How much of an interruptible upload has arrived.</summary>
+public sealed record UploadState(long Received, bool Done);
 
 /// <summary>Holds what is on offer and saves what arrives.</summary>
 public sealed class Store(Settings settings, string tempDir)
@@ -90,6 +94,101 @@ public sealed class Store(Settings settings, string tempDir)
             try { File.Delete(part); } catch (IOException) { }
             throw;
         }
+    }
+
+    private sealed class Partial(string path)
+    {
+        public readonly string Path = path;
+        public readonly SemaphoreSlim Gate = new(1, 1);
+        public CancellationTokenSource? Active;
+        public DateTime Touched = DateTime.UtcNow;
+        public bool Done;
+        public long Size;
+
+        /// <summary>Stops a request that may be stuck on a dead connection, so a new one can continue its work.</summary>
+        public async Task TakeOver(CancellationToken ct)
+        {
+            Volatile.Read(ref Active)?.Cancel();
+            await Gate.WaitAsync(ct);
+        }
+    }
+
+    private readonly ConcurrentDictionary<string, Partial> _partials = new();
+
+    /// <summary>Where to continue an upload. Zero when nothing is known about it.</summary>
+    public async Task<UploadState> UploadProgress(string id, CancellationToken ct)
+    {
+        if (!_partials.TryGetValue(id, out var p)) return new(0, false);
+        await p.TakeOver(ct);
+        try { return p.Done ? new(p.Size, true) : new(File.Exists(p.Path) ? new FileInfo(p.Path).Length : 0, false); }
+        finally { p.Gate.Release(); }
+    }
+
+    /// <summary>Adds to an upload that may arrive over several connections. What arrived before a break is kept.</summary>
+    /// <returns>The state afterwards, or null when <paramref name="offset"/> is not where the file ends.</returns>
+    public async Task<UploadState?> ReceivePart(Stream body, string id, string rawName, long offset, long size, string from, CancellationToken ct)
+    {
+        DropOldParts();
+        var folder = Directory.CreateDirectory(settings.Folder).FullName;
+        var p = _partials.GetOrAdd(id, _ => new Partial(Path.Combine(folder, $".{NewId()}.part")));
+        await p.TakeOver(ct);
+        try
+        {
+            if (p.Done) return new(p.Size, true);
+            using var mine = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            Volatile.Write(ref p.Active, mine);
+            try
+            {
+                var isNew = !File.Exists(p.Path);
+                if (offset != (isNew ? 0 : new FileInfo(p.Path).Length)) return null;
+                if (new DriveInfo(Path.GetPathRoot(folder)!).AvailableFreeSpace < size - offset + 50_000_000) throw new NoSpaceException();
+                await using (var file = new FileStream(p.Path, new FileStreamOptions
+                {
+                    Mode = isNew ? FileMode.CreateNew : FileMode.Open, Access = FileAccess.Write, Share = FileShare.Read,
+                    BufferSize = 1 << 18, Options = FileOptions.Asynchronous | FileOptions.SequentialScan,
+                    PreallocationSize = isNew ? size : 0, // one stretch of disk instead of many pieces
+                }))
+                {
+                    if (isNew) File.SetAttributes(p.Path, FileAttributes.Hidden);
+                    file.Position = offset;
+                    await body.CopyToAsync(file, 1 << 18, mine.Token);
+                }
+            }
+            finally { Volatile.Write(ref p.Active, null); p.Touched = DateTime.UtcNow; }
+
+            var length = new FileInfo(p.Path).Length;
+            if (length < size) return new(length, false);
+            if (length > size) { File.Delete(p.Path); throw new InvalidDataException(); }
+            File.SetAttributes(p.Path, FileAttributes.Normal);
+            var final = MoveToFreeName(p.Path, folder, SafeName(rawName));
+            (p.Done, p.Size) = (true, size);
+            Received?.Invoke(new InItem(Path.GetFileName(final), final, null, size, from));
+            return new(size, true);
+        }
+        finally { p.Gate.Release(); }
+    }
+
+    private void DropOldParts()
+    {
+        foreach (var (id, p) in _partials)
+        {
+            if (DateTime.UtcNow - p.Touched < TimeSpan.FromHours(12) || !p.Gate.Wait(0)) continue;
+            try { _partials.TryRemove(id, out _); if (!p.Done) File.Delete(p.Path); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            finally { p.Gate.Release(); }
+        }
+    }
+
+    /// <summary>Removes unfinished uploads left from last time.</summary>
+    public void CleanParts()
+    {
+        try
+        {
+            if (!Directory.Exists(settings.Folder)) return;
+            foreach (var f in new DirectoryInfo(settings.Folder).EnumerateFiles(".*.part", new EnumerationOptions { AttributesToSkip = 0 }))
+                if (System.Text.RegularExpressions.Regex.IsMatch(f.Name, @"^\.[0-9a-f]{12}\.part$")) f.Delete();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     private static string MoveToFreeName(string part, string folder, string name)

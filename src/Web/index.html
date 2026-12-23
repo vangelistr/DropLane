@@ -15,7 +15,7 @@
   <div class="wrap">
     <h1 id="pc">Your PC</h1>
     <p id="status" role="status">Connecting</p>
-    <label class="send"><input id="pick" type="file" multiple><span>Send photos or files</span></label>
+    <label class="send"><input id="pick" type="file" multiple><span>Send photos, videos or files</span></label>
     <form id="textform">
       <label class="hidden" for="text">Text or link to send</label>
       <textarea id="text" rows="1" placeholder="Type or paste text or a link"></textarea>
@@ -46,9 +46,10 @@
     <p>The first time you use it, allow access to your local network.</p>
   </details>
 </main>
-<dialog id="viewer" aria-label="Photo">
-  <p>Touch and hold the photo, then choose Save to Photos.</p>
-  <img id="photo" alt="">
+<dialog id="viewer" aria-label="Preview">
+  <p id="hint"></p>
+  <img id="photo" alt="" hidden>
+  <video id="clip" controls playsinline preload="metadata" hidden></video>
   <div><a id="photosave">Save to Files</a><button id="close" type="button">Close</button></div>
 </dialog>
 <script src="app.js"></script>

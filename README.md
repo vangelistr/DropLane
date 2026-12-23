@@ -4,7 +4,7 @@
 
 # DropLane
 
-**Send files, photos, text and links between a Windows PC and an iPhone, iPad or Mac, over your own network.**
+**Send videos, photos, files, text and links between a Windows PC and an iPhone, iPad or Mac, over your own network.**
 
 Nothing to install on the Apple device. No account, no cloud.
 
@@ -17,7 +17,7 @@ Nothing to install on the Apple device. No account, no cloud.
 > DropLane is not Apple's AirDrop and does not appear in the AirDrop menu. It does the same job through a web page that your PC serves on your local network. [Why not AirDrop itself?](#why-not-airdrop-itself)
 
 > [!IMPORTANT]
-> Version 1.0 passes its automated tests, which imitate an iPhone. It has not been tried on a physical Apple device yet. If you try it, please [open an issue](../../issues) and say how it went.
+> Version 1.0 has been used successfully on a real device. The video and resume features added in 1.1 have so far been tested only with automated tests and a desktop browser. If you try them on an iPhone, please [open an issue](../../issues) and say how it went.
 
 ## Contents
 
@@ -30,14 +30,17 @@ Nothing to install on the Apple device. No account, no cloud.
 - [Security](#security)
 - [Troubleshooting](#troubleshooting)
 - [Development](#development)
+- [Contributing](#contributing)
 
 ## Features
 
 - **Both directions.** Send from the PC to Apple devices, and from them to the PC.
-- **Files, folders, photos, text and links.** Folders are zipped for you.
+- **Videos, photos, files, folders, text and links.** Folders are zipped for you.
 - **Scan to connect.** Point the iPhone camera at a QR code. On a Mac, type a six-digit code.
 - **Live list.** Files you drop on the PC appear on the phone without a refresh.
-- **Built for large files.** Uploads are written to disk as they arrive, not held in memory.
+- **Built for large videos.** Uploads are written to disk as they arrive. If the Wi-Fi drops or the phone locks, they continue from where they stopped.
+- **Watch before you save.** Videos show a preview picture and play on the page. DropLane never recompresses anything.
+- **Several at once.** Up to three files upload together, with speed and time left.
 - **Fits into Windows.** Drag and drop, Ctrl+V, the right-click *Send to* menu, a tray icon and optional start with Windows.
 - **Fits into iOS.** Can be added to the Share menu with Apple's Shortcuts app.
 
@@ -73,9 +76,11 @@ Both devices must be on the same network. The PC can use a cable if it goes to t
 |---|---|---|
 | PC | Apple device | Drop files on the window, press **Choose files**, or copy something and press Ctrl+V. Tap **Save** on the device. |
 | PC, File Explorer | Apple device | Tick **Add to right-click Send to**, then right-click a file and choose *Send to > DropLane*. On Windows 11, choose *Show more options* first. |
-| Apple device | PC | Tap **Send photos or files**, or type text and tap **Send**. |
+| Apple device | PC | Tap **Send photos, videos or files**, or type text and tap **Send**. |
 
-Received files go to `Downloads\DropLane`. To save a picture to the Photos app, touch and hold it and choose **Save to Photos**.
+Received files go to `Downloads\DropLane`. To save a picture to the Photos app, touch and hold it and choose **Save to Photos**. For a video, save it, open it in the Files app, tap **Share**, then **Save Video**.
+
+**For the fastest transfers,** connect the PC to the router with a cable and use 5 GHz or 6 GHz Wi-Fi on the phone. The Wi-Fi is nearly always the limit, not DropLane.
 
 Closing the window keeps DropLane running near the clock. To stop it, right-click its icon and choose **Quit**.
 
@@ -117,6 +122,7 @@ sequenceDiagram
 - **Live updates:** Server-Sent Events.
 - **PC to device:** files are read from where they are. Range requests are supported, which Safari needs to play video.
 - **Device to PC:** data goes to a hidden `.part` file that gets its real name only when the transfer is complete.
+- **Resuming:** each upload from the page has an ID. After a break, the page asks the PC how much arrived and sends only the rest. Unfinished uploads are kept for 12 hours, or until DropLane closes. Uploads from Shortcuts do not resume.
 
 ### Why not AirDrop itself?
 
@@ -160,17 +166,26 @@ python tests/test_droplane.py app/DropLane.exe
 
 The tests start the real program on `127.0.0.1` with its own temporary data, so they don't touch your settings or need a phone. Every push is built and tested [on GitHub](https://github.com/vangelistr/DropLane/actions). Pushing a tag such as `v1.0.1` also publishes a release with the ready-made programs.
 
-The tests cover transfers both ways, a 150 MB upload, interrupted uploads, hostile file names, key checks and the pairing lock.
+The tests cover transfers both ways, a 150 MB upload, interrupted and resumed uploads, video previews, hostile file names, key checks and the pairing lock.
 
 | Path | Contents |
 |---|---|
 | `src/Server.cs` | Web server, uploads, downloads, pairing |
 | `src/Store.cs` | Files on offer, saving what arrives, safe names |
+| `src/ShellThumbnail.cs` | Preview pictures for videos |
 | `src/Net.cs` | Local address and firewall rule |
 | `src/Shell.cs` | Start with Windows, *Send to* menu, single instance |
 | `src/MainWindow.xaml` | The Windows window |
 | `src/Web/` | The page Apple devices see |
 | `tests/` | End-to-end tests |
+
+## Contributing
+
+Changes are welcome through pull requests. Only the owner can push to `main`.
+
+1. Fork the repository and create a branch in your fork.
+2. Make the change and run the tests.
+3. Open a pull request against `main` and say what it changes and why.
 
 ---
 

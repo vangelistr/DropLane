@@ -53,6 +53,7 @@ public partial class App : Application
         var settings = Settings.Load(dataDir, data != null);
         if (port is { } given) settings.Port = given;
         var store = new Store(settings, _tempDir);
+        store.CleanParts();
         _server = new Server(settings, store);
         store.OutChanged += _server.NotifyDevices;
 

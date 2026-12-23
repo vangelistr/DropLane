@@ -57,7 +57,7 @@ function row(item) {
   const dot = item.name.lastIndexOf(".");
   const badge = make("div", "thumb", dot > 0 ? item.name.slice(dot + 1, dot + 5).toUpperCase() : "File");
   li.append(badge);
-  if (item.kind === "image") {
+  if (item.kind !== "file") {
     const img = make("img", "thumb");
     img.alt = "";
     img.onload = () => badge.replaceWith(img);
@@ -65,27 +65,34 @@ function row(item) {
   }
   what.append(make("b", "", item.name), make("small", "", size(item.size)));
   li.append(what);
-  if (item.kind === "image") {
-    const b = make("button", "act", "Save");
-    b.onclick = () => {
-      $("photo").src = `file/${item.id}`;
-      $("photo").alt = item.name;
-      $("photosave").href = `file/${item.id}?save`;
-      $("viewer").showModal();
-    };
+  if (item.kind !== "file") {
+    const b = make("button", "act", item.kind === "video" ? "Play" : "Save");
+    b.onclick = () => view(item);
     li.append(b);
-  } else {
-    if (item.kind === "video") {
-      const play = make("a", "", "Play");
-      play.href = `file/${item.id}`; play.target = "_blank";
-      li.append(play);
-    }
+  }
+  if (item.kind !== "image") {
     const a = make("a", "act", "Save");
     a.href = `file/${item.id}?save`;
     li.append(a);
   }
   return li;
 }
+
+function view(item) {
+  const video = item.kind === "video";
+  $("photo").hidden = video;
+  $("clip").hidden = !video;
+  $("hint").textContent = video
+    ? "To add it to Photos: save it, open it in the Files app, tap Share, then Save Video."
+    : "Touch and hold the photo, then choose Save to Photos.";
+  $(video ? "clip" : "photo").src = `file/${item.id}`;
+  $("photo").alt = item.name;
+  $("photosave").href = `file/${item.id}?save`;
+  $("viewer").showModal();
+}
+$("clip").onerror = () => {
+  if ($("clip").hasAttribute("src")) $("hint").textContent = "This device can't play this kind of video. You can still save it.";
+};
 
 async function refresh() {
   const r = await fetch("items");
@@ -101,7 +108,12 @@ async function refresh() {
   $("all").hidden = !data.canZip;
 }
 $("close").onclick = () => $("viewer").close();
-$("viewer").onclose = () => $("photo").removeAttribute("src");
+$("viewer").onclose = () => {
+  $("photo").removeAttribute("src");
+  $("clip").pause();
+  $("clip").removeAttribute("src");
+  $("clip").load(); // stops the download
+};
 
 function status(text, off) { $("status").textContent = text; $("status").classList.toggle("off", !!off); }
 
@@ -123,49 +135,96 @@ window.addEventListener("pageshow", e => { if (e.persisted) connect(); });
 connect();
 
 /* To the PC */
-const queue = [];
-let busy = false, total = 0, done = 0;
+const AT_ONCE = 3;        // small files spend more time waiting than sending
+const STALLED = 20_000;   // a sleeping phone can leave a connection that never answers
+const GIVE_UP = 180_000;  // without any progress
+let jobs = [], active = 0;
+
+// crypto.randomUUID needs https.
+const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join("");
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const left = s => s < 60 ? `${Math.ceil(s)} s left` : s < 3600 ? `${Math.ceil(s / 60)} min left` : `${(s / 3600).toFixed(1)} h left`;
+
 $("pick").onchange = () => {
   for (const file of $("pick").files) {
     const li = make("li");
     const state = make("span", "", "Waiting");
     li.append(make("span", "", file.name), state);
-    $("uploads").prepend(li);
-    queue.push({ file, li, state });
-    total += file.size;
+    $("uploads").append(li);
+    jobs.push({ file, li, state, id: newId(), sent: 0, waiting: true });
   }
   $("pick").value = "";
   next();
 };
-const progress = extra => { $("lane").style.width = total ? `${Math.min(100, (done + extra) / total * 100)}%` : "0"; };
+
+function progress() {
+  const total = jobs.reduce((n, j) => n + j.file.size, 0);
+  $("lane").style.width = total ? `${Math.min(100, jobs.reduce((n, j) => n + j.sent, 0) / total * 100)}%` : "0";
+}
 
 function next() {
-  if (busy) return;
-  const job = queue.shift();
-  if (!job) {
-    setTimeout(() => { if (!busy && !queue.length) { total = done = 0; progress(0); } }, 1200);
-    return;
+  while (active < AT_ONCE) {
+    const job = jobs.find(j => j.waiting);
+    if (!job) break;
+    job.waiting = false;
+    active++;
+    upload(job).then(() => {
+      job.state.textContent = "Sent";
+      setTimeout(() => job.li.remove(), 6000);
+    }, e => {
+      job.state.textContent = e.message;
+      job.li.classList.add("bad");
+    }).finally(() => {
+      job.sent = job.file.size;
+      progress();
+      active--;
+      next();
+    });
   }
-  busy = true;
-  const x = new XMLHttpRequest();
-  const finish = (text, bad) => {
-    job.state.textContent = text;
-    job.li.classList.toggle("bad", !!bad);
-    done += job.file.size;
-    progress(0);
-    busy = false;
-    if (!bad) setTimeout(() => job.li.remove(), 6000);
-    next();
-  };
-  x.open("PUT", at(`upload?name=${encodeURIComponent(job.file.name)}`));
-  x.setRequestHeader("Content-Type", "application/octet-stream");
-  x.upload.onprogress = e => {
-    job.state.textContent = e.total ? `${Math.floor(e.loaded / e.total * 100)}%` : "Sending";
-    progress(e.loaded);
-  };
-  x.onload = () => x.status === 200 ? finish("Sent") : finish(x.responseText || "Not sent. Try again.", true);
-  x.onerror = () => finish("Not sent. The connection dropped. Keep this page open and try again.", true);
-  x.send(job.file);
+  if (!active) setTimeout(() => { if (!active) { jobs = []; progress(); } }, 1200);
+}
+
+/** Sends a file and, after a break, continues from what the PC already has. */
+async function upload(job) {
+  let offset = 0, alive = Date.now(), best = 0;
+  for (let pause = 500; ; pause = Math.min(pause * 2, 5000)) {
+    const r = await sendFrom(job, offset);
+    if (r.status === 200 && r.text && JSON.parse(r.text).done) return;
+    if (job.sent > offset) alive = Date.now();
+    if (r.status && r.status !== 409 && r.status !== 200 && r.status !== 400) throw new Error(r.text || "Not sent. Try again.");
+    job.state.textContent = "Reconnecting";
+    await wait(pause);
+    try {
+      const p = await fetch(`upload/${job.id}`, { signal: AbortSignal.timeout(8000) });
+      if (p.status === 404) throw new Error("This link was turned off.");
+      const known = await p.json();
+      if (known.done) return;
+      offset = known.received;
+      if (offset > best) { best = offset; alive = Date.now(); pause = 500; }
+    } catch (e) { if (e.message === "This link was turned off.") throw e; }
+    if (Date.now() - alive > GIVE_UP) throw new Error("Not sent. The connection dropped. Choose the file again.");
+  }
+}
+
+function sendFrom(job, offset) {
+  return new Promise(resolve => {
+    const x = new XMLHttpRequest(), started = Date.now();
+    let moved = started, watch = setInterval(() => { if (Date.now() - moved > STALLED) x.abort(); }, 2000);
+    const end = () => { clearInterval(watch); resolve({ status: x.status, text: x.responseText }); };
+    x.open("PUT", at(`upload?name=${encodeURIComponent(job.file.name)}&id=${job.id}&size=${job.file.size}&offset=${offset}`));
+    x.setRequestHeader("Content-Type", "application/octet-stream");
+    x.upload.onprogress = e => {
+      moved = Date.now();
+      job.sent = offset + e.loaded;
+      const seconds = (moved - started) / 1000, speed = e.loaded / seconds;
+      const rest = (job.file.size - job.sent) / speed;
+      job.state.textContent = `${Math.floor(job.sent / (job.file.size || 1) * 100)}%` +
+        (seconds > 2 ? `, ${size(speed)}/s${rest > 5 ? `, ${left(rest)}` : ""}` : "");
+      progress();
+    };
+    x.onload = x.onerror = x.onabort = end;
+    x.send(offset ? job.file.slice(offset) : job.file);
+  });
 }
 
 const send = async e => {
